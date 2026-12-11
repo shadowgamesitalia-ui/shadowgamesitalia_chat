@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHADOWGAMESITALIA-CHAT</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="keys-esterne.js"></script>
+<style>
+body{font-family:system-ui,sans-serif;background:#EDE7FF;margin:0;padding:10px;color:#2a1a4a}
+h1{font-size:20px;text-align:center}
+.cover{background:#FFF8D6;border:2px solid gold;border-radius:16px;padding:16px;text-align:center}
+.card{background:#fff;border-radius:14px;padding:14px;margin:10px 0}
+.card.creator{border:3px solid gold;background:#FFF8D6}
+.card.user{border:2px solid #A78BFA}
+button{background:#7C3AED;color:#fff;border:0;padding:12px;border-radius:10px;width:100%;font-weight:700;margin-top:8px;cursor:pointer}
+button.gold{background:#FFD700;color:#222}
+input{width:100%;padding:11px;margin:6px 0;border:1px solid #ccc;border-radius:9px;box-sizing:border-box}
+label{font-size:13px;font-weight:700}
+</style>
+</head>
+<body>
+<h1>SHADOWGAMESITALIA-CHAT</h1>
+<div id="userBar" style="text-align:center">Non sei entrato</div>
+<div id="app"></div>
+<script>
+var current = null;
+var role = null;
+var showCover = true;
+var openCreator = false;
+var openUser = false;
+var savedCreator = null;
+var savedUsers = [];
+var posts = [];
+var chats = [];
+var onlineEnabled = false;
+
+function notifyNew(msg) {
+  var el = document.createElement('div');
+  el.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:12px;z-index:9999;font-weight:700';
+  el.textContent = '🔔 ' + msg;
+  document.body.appendChild(el);
+  setTimeout(function(){ el.remove(); }, 3000);
+  if (navigator.vibrate) { navigator.vibrate(200); }
+}
+
+function initOnline() {
+  try {
+    if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) {
+      onlineEnabled = true;
+      var db = firebase.firestore();
+      db.collection('shadowchat').doc('stato').onSnapshot(function(doc){
+        if (!doc.exists) { return; }
+        var d = doc.data();
+        if (d.posts) { posts = d.posts; }
+        if (d.chats) {
+          if (d.chats.length > chats.length) { notifyNew('Nuovo messaggio in chat!'); }
+          chats = d.chats;
+        }
+        if (d.savedCreator) { savedCreator = d.savedCreator; }
+        if (d.savedUsers) { savedUsers = d.savedUsers; }
+        render();
+      });
+    }
+  } catch (e) {}
+}
+
+function saveOnline() {
+  try {
+    if (!onlineEnabled) { return; }
+    var db = firebase.firestore();
+    db.collection('shadowchat').doc('stato').set({
+      posts: posts,
+      chats: chats,
+      savedCreator: savedCreator,
+      savedUsers: savedUsers,
+      aggiornato: new Date().toISOString()
+    }).catch(function(){});
+  } catch (e) {}
+}
+
+function render() {
+  var app = document.getElementById('app');
+  document.getElementById('userBar').innerHTML = current ? 'Sei: <b>' + current + '</b> (' + role + ') <button onclick="logout()" style="width:auto">Esci</button>' : 'Non sei entrato';
+  if (!current) {
+    if (showCover) {
+      app.innerHTML = '<div class="cover"><div style="font-size:32px">👑💛💜</div><h2>SHADOWGAMESITALIA-CHAT</h2><p>Il tuo social privato</p><p>Creator e Utenti - Stanza Virtuale, Bacheca, Chat, LIVE</p><button class="gold" onclick="enterHome()">ENTRA NEL SOCIAL</button><p style="font-size:12px">Premi ENTRA per vedere gli accessi</p></div>';
+      return;
+    }
+    var creatorBody = openCreator ? '<label>Nickname Creator</label><input id="cN" placeholder="Nickname"><label>Data - scrivi GG/MM/AAAA</label><input id="cD" placeholder="01/01/2000"><label>PIN 4 cifre</label><input id="cP" placeholder="1234" maxlength="4"><label>Frase segreta</label><input id="cS" placeholder="Frase segreta"><button class="gold" onclick="goCreator()">🔒 SOLO CREATOR</button>' : '<p>Premi per aprire</p><button class="gold" onclick="toggleCreator()">APRI CREATOR</button>';
+    var userBody = openUser ? '<label>Nickname Utente</label><input id="uN" placeholder="Nickname"><label>Data - scrivi GG/MM/AAAA</label><input id="uD" placeholder="01/01/2000"><label>Codice 4 cifre</label><input id="uP" placeholder="1234" maxlength="4"><label>Frase segreta</label><input id="uS" placeholder="Frase segreta"><button onclick="goUser()">ENTRA UTENTE</button>' : '<p>Premi per aprire</p><button onclick="toggleUser()">APRI UTENTI</button>';
+    app.innerHTML = '<div class="card creator"><h2>👑 ACCESSO CREATOR 💛</h2><p>🔒 Riservato solo al Creator del social</p>' + creatorBody + '</div><div class="card user"><h2>💜 ACCESSO UTENTI 💜</h2>' + userBody + '</div>';
+    return;
+  }
+  var chatHtml = chats.length ? chats.map(function(c){ return '<p><b>' + c.author + ':</b> ' + c.text + '</p>'; }).join('') : '<p>Nessun messaggio. Scrivi il primo!</p>';
+  var postHtml = posts.length ? posts.map(function(p){ return '<p><b>' + p.author + ':</b> ' + p.text + '</p>'; }).join('') : '<p>Nessun post.</p>';
+  app.innerHTML = '<div class="card"><h2>Stanza di ' + current + ' (' + role + ')</h2><p>Sei dentro! Usa Bacheca e Chat.</p></div><div class="card"><h3>💬 Chat</h3><input id="msg" placeholder="Scrivi in chat..."><button onclick="sendChat()">INVIA MESSAGGIO</button><div>' + chatHtml + '</div></div><div class="card"><h3>📝 Bacheca</h3><input id="post" placeholder="Scrivi un post..."><button class="gold" onclick="addPost()">PUBBLICA</button><div>' + postHtml + '</div></div><div class="card"><h3>🔴 LIVE</h3><video id="liveVideo" autoplay playsinline style="width:100%;border-radius:10px;background:#000"></video><button class="gold" onclick="avviaLive()">AVVIA LIVE</button><button onclick="fermaLive()">FERMA LIVE</button></div>';
+}
+
+function enterHome() { showCover = false; render(); }
+function toggleCreator() { openCreator = !openCreator; render(); }
+function toggleUser() { openUser = !openUser; render(); }
+
+function goCreator() {
+  var n = document.getElementById('cN').value;
+  var d = document.getElementById('cD').value;
+  var p = document.getElementById('cP').value;
+  var s = document.getElementById('cS').value;
+  if (!n || !d || p.length !== 4 || !s) { alert('Compila tutto: nickname, data GG/MM/AAAA, PIN 4 cifre, frase segreta'); return; }
+  if (!savedCreator) {
+    savedCreator = {n:n, d:d, p:p, s:s};
+    current = n; role = 'CREATOR';
+    saveOnline();
+    alert('Creator registrato! Benvenuto!');
+    render();
+    return;
+  }
+  if (savedCreator.n !== n || savedCreator.d !== d || savedCreator.p !== p) { alert('ACCESSO NEGATO'); return; }
+  current = n; role = 'CREATOR';
+  alert('Benvenuto Creator!');
+  render();
+}
+
+function goUser() {
+  var n = document.getElementById('uN').value;
+  var d = document.getElementById('uD').value;
+  var p = document.getElementById('uP').value;
+  var s = document.getElementById('uS').value;
+  if (!n || !d || p.length !== 4 || !s) { alert('Compila tutto'); return; }
+  if (savedCreator && savedCreator.n === n) { alert('Nickname già usato dal Creator'); return; }
+  var found = null;
+  for (var i = 0; i < savedUsers.length; i++) {
+    if (savedUsers[i].n === n && savedUsers[i].d === d && savedUsers[i].p === p) { found = savedUsers[i]; }
+  }
+  if (!found) { savedUsers.push({n:n, d:d, p:p, s:s}); saveOnline(); }
+  current = n; role = 'UTENTE';
+  alert('Benvenuto Utente!');
+  render();
+}
+
+function sendChat() {
+  var el = document.getElementById('msg');
+  if (!el || !el.value) { return; }
+  chats.push({author: current, text: el.value});
+  saveOnline();
+  render();
+}
+
+function addPost() {
+  var el = document.getElementById('post');
+  if (!el || !el.value) { return; }
+  posts.push({author: current, text: el.value});
+  saveOnline();
+  render();
+}
+
+function logout() { current = null; role = null; showCover = true; render(); }
+
+var liveStream = null;
+async function avviaLive() {
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({video:true, audio:true});
+    var v = document.getElementById('liveVideo');
+    if (v) { v.srcObject = liveStream; }
+  } catch (e) { alert('Per la Live serve permettere camera e microfono'); }
+}
+function fermaLive() {
+  if (liveStream) { liveStream.getTracks().forEach(function(t){ t.stop(); }); liveStream = null; }
+}
+
+setTimeout(initOnline, 1000);
+render();
+</script>
+<script>
+window.SG_Notifiche = {
+  mostra: function(msg) { notifyNew(msg); }
+};
+window.SG_Upload = {
+  carica: function(file, callback) {
+    try {
+      if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length && firebase.storage) {
+        var ref = firebase.storage().ref('uploads/' + Date.now() + '_' + file.name);
+        ref.put(file).then(function(){ return ref.getDownloadURL(); }).then(function(url){ callback(url); }).catch(function(){ SG_Upload.locale(file, callback); });
+        return;
+      }
+      SG_Upload.locale(file, callback);
+    } catch (e) { SG_Upload.locale(file, callback); }
+  },
+  locale: function(file, callback) {
+    var r = new FileReader();
+    r.onload = function(){ callback(r.result); };
+    r.readAsDataURL(file);
+  }
+};
+window.SG_Live = {
+  infoCollegamento: function() {
+    var k = window.EXTERNAL_KEYS || {};
+    if (k.ZEGOCLOUD_APP_ID && k.ZEGOCLOUD_SERVER_SECRET) { return 'ZegoCloud pronto'; }
+    if (k.WEBRTC_API_URL) { return 'WebRTC esterno pronto'; }
+    return 'Locale + Firebase';
+  }
+};
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('service-worker.js').catch(function(){});
+  });
+}
+</script>
+</body>
+</html>
